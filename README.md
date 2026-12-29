@@ -126,7 +126,7 @@ A failed lookup never fails the request (an error thrown by your own `getIpUsing
 | `no_public_ip` | The address is private, local or missing. Nothing was sent. |
 | `not_found` | The API does not recognise the address. |
 | `skipped` | Your `skipWhen` callback returned true. |
-| `timeout`, `network_error`, `bad_response`, `http_500`, `runtime_unavailable` and similar | The lookup failed. It is tried again after a minute. After a timeout or network error, no other lookup starts for 5 seconds; known answers are still used. |
+| `timeout`, `network_error`, `bad_response`, `http_500`, `runtime_unavailable` and similar | The lookup failed. It is tried again after a minute. When three lookups in a row time out or can't connect, no new lookup starts for 5 seconds, and each further one pauses them again until a lookup is answered; known answers are still used. |
 | `invalid_api_key`, `missing_entitlement`, `rate_limit_exceeded`, `burst_limit_exceeded` and other [API refusals](https://www.ipwho.org/docs/gettingstarted/errors) (401, 403, 429) | The API refused. The package stops calling for a minute (a second for the burst limit), then tries again. |
 
 Failures are written to your log as warnings (`'log' => false` turns that off). To report them your way, listen for `Ipwho\Laravel\Events\LookupFailed`. Your key is never in either.

@@ -208,26 +208,49 @@ class LookupTest extends TestCase
         $this->visit('91.0.0.1')->assertJsonPath('countryCode', 'DE');
     }
 
-    public function test_after_a_timeout_or_network_error_no_lookup_starts_for_a_few_seconds(): void
+    public function test_three_timeouts_or_network_errors_in_a_row_pause_lookups_for_a_few_seconds(): void
     {
         foreach ([1 => ['cURL error 28: timed out', 'timeout'], 2 => ['cURL error 7: refused', 'network_error']] as $block => [$message, $code]) {
+            $down = fn () => throw new ConnectionException($message);
+            $fails = fn (int $host) => $this->visit("91.0.{$block}.{$host}")->assertJsonPath('error', $code);
+            $works = fn (int $host) => $this->visit("91.0.{$block}.{$host}")->assertJsonPath('countryCode', 'DE')->assertJsonPath('error', null);
+
             $this->travel(2)->minutes();
             $this->reply = null;
-            $this->visit("91.0.{$block}.9")->assertJsonPath('countryCode', 'DE');
+            $works(9);
             $this->travel(25)->hours();
             $this->calls = [];
-            $this->reply = fn () => throw new ConnectionException($message);
 
-            $this->visit("91.0.{$block}.1")->assertJsonPath('error', $code);
-            $this->visit("91.0.{$block}.2")->assertJsonPath('error', $code);
-            // A known answer is still used.
-            $this->visit("91.0.{$block}.9")->assertJsonPath('countryCode', 'DE')->assertJsonPath('error', null);
-            $this->assertCount(1, $this->calls);
+            // Two failures, then an answer: the count starts again.
+            $this->reply = $down;
+            $fails(1);
+            $fails(2);
+            $this->reply = null;
+            $works(3);
+
+            $this->reply = $down;
+            $fails(4);
+            $fails(5);
+            $fails(6);
+            $this->assertCount(6, $this->calls);
+            $fails(7); // paused: not sent
+            $works(9); // a known answer is still used
+            $this->assertCount(6, $this->calls);
+
+            // After the pause, one more failure pauses again.
+            $this->travel(6)->seconds();
+            $fails(7);
+            $fails(8);
+            $this->assertCount(7, $this->calls);
 
             $this->travel(6)->seconds();
             $this->reply = null;
-            $this->visit("91.0.{$block}.2")->assertJsonPath('countryCode', 'DE');
-            $this->assertCount(2, $this->calls);
+            $works(8);
+            $this->reply = $down;
+            $fails(10);
+            $this->reply = null;
+            $works(11);
+            $this->assertCount(10, $this->calls);
         }
     }
 
@@ -289,7 +312,6 @@ class LookupTest extends TestCase
         });
 
         $this->visit('91.0.0.1')->assertJsonPath('error', 'network_error');
-        $this->travel(6)->seconds(); // past the pause after a network error
         $this->visit('91.0.0.2')->assertJsonPath('error', 'http_500');
 
         $this->assertCount(2, $seen);
