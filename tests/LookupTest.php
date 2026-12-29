@@ -94,6 +94,20 @@ class LookupTest extends TestCase
         $this->assertCount(3, $this->calls);
     }
 
+    public function test_an_address_that_was_refreshed_still_counts_towards_max_entries(): void
+    {
+        config(['ipwho.max_entries' => 1]);
+
+        $this->visit('91.0.0.1');
+        $this->travel(6)->days();
+        $this->visit('91.0.0.1');
+        $this->travel(6)->days();
+        $this->visit('91.0.0.2');
+        $this->visit('91.0.0.1');
+
+        $this->assertCount(4, $this->calls);
+    }
+
     public function test_private_reserved_and_broken_addresses_are_not_sent(): void
     {
         $addresses = [null, '10.0.0.1', '192.168.1.5', '::1', 'fd00::1', '::ffff:127.0.0.1', 'garbage',

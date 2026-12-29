@@ -21,7 +21,8 @@ class CacheStore
         return $this->guard(fn () => $this->cache->get($key), null);
     }
 
-    public function put(string $key, mixed $value, int $seconds): void
+    /** A null number of seconds keeps the value for good. */
+    public function put(string $key, mixed $value, ?int $seconds): void
     {
         $this->guard(fn () => $this->cache->put($key, $value, $seconds), null);
     }
