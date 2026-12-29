@@ -126,7 +126,7 @@ A failed lookup never fails the request (an error thrown by your own `getIpUsing
 | `no_public_ip` | The address is private, local or missing. Nothing was sent. |
 | `not_found` | The API does not recognise the address. |
 | `skipped` | Your `skipWhen` callback returned true. |
-| `timeout`, `network_error`, `bad_response`, `http_500`, `runtime_unavailable` and similar | The lookup failed. It is tried again after a minute. |
+| `timeout`, `network_error`, `bad_response`, `http_500`, `runtime_unavailable` and similar | The lookup failed. It is tried again after a minute. After a timeout or network error, no other lookup starts for 5 seconds; known answers are still used. |
 | `invalid_api_key`, `missing_entitlement`, `rate_limit_exceeded`, `burst_limit_exceeded` and other [API refusals](https://www.ipwho.org/docs/gettingstarted/errors) (401, 403, 429) | The API refused. The package stops calling for a minute (a second for the burst limit), then tries again. |
 
 Failures are written to your log as warnings (`'log' => false` turns that off). To report them your way, listen for `Ipwho\Laravel\Events\LookupFailed`. Your key is never in either.
@@ -141,7 +141,7 @@ The package looks up `$request->ip()`, which follows Laravel's [trusted proxies]
 $middleware->trustProxies(at: ['10.0.0.1']);
 ```
 
-Leave one out, and every visitor looks like your proxy, so no country is known. Trust too much, and a visitor can choose their own address and get past your rules: `at: '*'` trusts whoever connects to your app, so use it only when your app can be reached through your proxy and no other way. With no proxy, leave it unset. On a host that puts the address in its own header, say where to find it (in a service provider's `boot()`):
+Leave one out, and every visitor looks like your proxy: you get no country, or, when the proxy has a public address (Cloudflare, for example), the proxy's country, with no error. Trust too much, and a visitor can choose their own address and get past your rules: `at: '*'` trusts whoever connects to your app, so use it only when your app can be reached through your proxy and no other way. With no proxy, leave it unset. On a host that puts the address in its own header, say where to find it (in a service provider's `boot()`):
 
 ```php
 Ipwho::getIpUsing(fn (Request $request) => $request->header('CF-Connecting-IP')); // only if Cloudflare is in front
@@ -153,7 +153,7 @@ The guide to [a visitor's real IP address](https://www.ipwho.org/guides/get-visi
 
 Each new visitor address uses one lookup (IPv6 addresses in the same /64 share one). The answer is kept for 24 hours in your Laravel cache, and requests that arrive together share one lookup. An older answer is kept for up to 7 more days, and used only if a new lookup can't be made. Bots have IP addresses too, so count their traffic when you choose a plan.
 
-**The cache driver matters.** PHP forgets everything between requests, so the store has to be shared: `database`, `redis`, `memcached` or `file`. With `array` or `null`, every request makes a lookup. The `database` store also needs its `cache_locks` table (Laravel's own migration creates it). Servers that don't share a cache each keep their own answers, and clearing the cache starts again. If the cache stops working, lookups are still made and you get a `cache_error` warning.
+**The cache driver matters.** PHP forgets everything between requests, so the store has to be shared: `database`, `redis`, `memcached` or `file`. With `array` or `null`, every request makes a lookup. The `database` store also needs its `cache_locks` table (Laravel's own migration creates it). Servers that don't share a cache each keep their own answers, and clearing the cache starts again. If the cache or its locks stop working, lookups are still made and you get a `cache_error` warning.
 
 About `max_entries` addresses are kept, each with one small record used to drop the oldest.
 
@@ -164,7 +164,7 @@ Publish the config file with `php artisan vendor:publish --tag=ipwho-config`.
 | `config/ipwho.php` | Default | |
 | --- | --- | --- |
 | `key` | `env('IPWHO_API_KEY')` | Sent in the `X-API-Key` header, never in the URL. |
-| `timeout` | `1.5` | Longest a request waits for a lookup, in seconds. |
+| `timeout` | `1.5` | Time limit for a lookup, in seconds. libcurl can go past it while your server's DNS resolver is stuck. |
 | `cache_ttl` | `86400` | How long an answer is kept, in seconds. |
 | `max_entries` | `10000` | Most addresses kept in the cache. |
 | `cache_store` | `null` (your default store) | A store from `config/cache.php`. |

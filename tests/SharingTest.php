@@ -8,8 +8,10 @@ use Closure;
 use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
 use Ipwho\Laravel\CacheStore;
+use Ipwho\Laravel\Events\LookupFailed;
 use Ipwho\Laravel\Ipwho;
 use Ipwho\Laravel\LookupClient;
 
@@ -154,6 +156,30 @@ class SharingTest extends TestCase
 
         $this->visit('91.0.0.1');
         $this->assertCount(4, $this->calls);
+    }
+
+    public function test_a_memcached_server_that_is_down_does_not_stop_lookups(): void
+    {
+        if (! extension_loaded('memcached')) {
+            $this->markTestSkipped('needs the memcached extension');
+        }
+
+        // Nothing listens on port 1. The store and its lock then just answer false.
+        config([
+            'cache.stores.down' => ['driver' => 'memcached', 'servers' => [['host' => '127.0.0.1', 'port' => 1, 'weight' => 100]]],
+            'ipwho.cache_store' => 'down',
+        ]);
+        $seen = [];
+        Event::listen(function (LookupFailed $event) use (&$seen) {
+            $seen[] = $event->code;
+        });
+        $started = microtime(true);
+
+        $this->visit('91.0.0.1')->assertJsonPath('countryCode', 'DE')->assertJsonPath('error', null);
+
+        $this->assertLessThan(1.0, microtime(true) - $started);
+        $this->assertCount(1, $this->calls);
+        $this->assertSame(['cache_error'], $seen);
     }
 
     public function test_a_broken_cache_does_not_fail_the_request(): void

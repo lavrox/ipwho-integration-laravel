@@ -6,7 +6,7 @@ return [
     // Sent in the X-API-Key header, never in the URL. Free key: https://www.ipwho.org/free-plan
     'key' => env('IPWHO_API_KEY'),
 
-    // Longest a request waits for a lookup, in seconds.
+    // Time limit for a lookup, in seconds. A stuck DNS resolver can go past it.
     'timeout' => 1.5,
 
     // How long an answer is kept, in seconds.

@@ -135,7 +135,7 @@ class Ipwho
         // A store name that does not exist fails here, loudly.
         $store = new CacheStore(
             $this->app->make('cache')->store($config['cache_store'] ?? null),
-            fn () => $this->report('cache_error', null, 'ipwho: the cache is not working, so answers are not reused'),
+            fn () => $this->report('cache_error', null, 'ipwho: the cache or its lock store is not working; lookups are still made'),
         );
 
         return $this->client = new LookupClient(

@@ -7,6 +7,7 @@ namespace Ipwho\Laravel;
 use Closure;
 use Illuminate\Contracts\Cache\LockProvider;
 use Illuminate\Contracts\Cache\Repository;
+use RuntimeException;
 use Throwable;
 
 /** Laravel's cache, made safe to use while serving a request: nothing here throws. */
@@ -24,7 +25,13 @@ class CacheStore
     /** A null number of seconds keeps the value for good. */
     public function put(string $key, mixed $value, ?int $seconds): void
     {
-        $this->guard(fn () => $this->cache->put($key, $value, $seconds), null);
+        $this->guard(function () use ($key, $value, $seconds): void {
+            // Some stores (Memcached) answer false when they are down. The
+            // database store also does when nothing changed, so look first.
+            if (! $this->cache->put($key, $value, $seconds) && $this->cache->get($key) !== $value) {
+                throw new RuntimeException('not saved');
+            }
+        }, null);
     }
 
     public function add(string $key, mixed $value, int $seconds): bool
@@ -76,16 +83,44 @@ class CacheStore
         }, $none);
     }
 
+    /**
+     * Whether the store keeps a value and gives out a lock, both under a name
+     * nobody else uses. A store that is down may only say no, without an error.
+     */
+    public function works(string $key): bool
+    {
+        $this->put($key, 'ok', 5);
+        $release = $this->get($key) === 'ok' ? $this->lock($key.':lock', 5) : null;
+        $this->forget($key);
+
+        if ($release === null) {
+            $this->fail();
+
+            return false;
+        }
+
+        $release();
+
+        return true;
+    }
+
+    private function fail(): void
+    {
+        if ($this->failed) {
+            return;
+        }
+
+        $this->failed = true;
+        ($this->onFailure)();
+    }
+
     private function guard(Closure $work, mixed $fallback): mixed
     {
         try {
             return $work();
         } catch (Throwable) {
             // The exception is not passed on: it can hold connection details.
-            if (! $this->failed) {
-                $this->failed = true;
-                ($this->onFailure)();
-            }
+            $this->fail();
 
             return $fallback;
         }

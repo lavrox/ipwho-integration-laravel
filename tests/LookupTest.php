@@ -208,6 +208,29 @@ class LookupTest extends TestCase
         $this->visit('91.0.0.1')->assertJsonPath('countryCode', 'DE');
     }
 
+    public function test_after_a_timeout_or_network_error_no_lookup_starts_for_a_few_seconds(): void
+    {
+        foreach ([1 => ['cURL error 28: timed out', 'timeout'], 2 => ['cURL error 7: refused', 'network_error']] as $block => [$message, $code]) {
+            $this->travel(2)->minutes();
+            $this->reply = null;
+            $this->visit("91.0.{$block}.9")->assertJsonPath('countryCode', 'DE');
+            $this->travel(25)->hours();
+            $this->calls = [];
+            $this->reply = fn () => throw new ConnectionException($message);
+
+            $this->visit("91.0.{$block}.1")->assertJsonPath('error', $code);
+            $this->visit("91.0.{$block}.2")->assertJsonPath('error', $code);
+            // A known answer is still used.
+            $this->visit("91.0.{$block}.9")->assertJsonPath('countryCode', 'DE')->assertJsonPath('error', null);
+            $this->assertCount(1, $this->calls);
+
+            $this->travel(6)->seconds();
+            $this->reply = null;
+            $this->visit("91.0.{$block}.2")->assertJsonPath('countryCode', 'DE');
+            $this->assertCount(2, $this->calls);
+        }
+    }
+
     public function test_after_a_refusal_it_stops_calling_for_a_minute(): void
     {
         foreach ([1 => 401, 2 => 403, 3 => 429] as $block => $status) {
@@ -266,6 +289,7 @@ class LookupTest extends TestCase
         });
 
         $this->visit('91.0.0.1')->assertJsonPath('error', 'network_error');
+        $this->travel(6)->seconds(); // past the pause after a network error
         $this->visit('91.0.0.2')->assertJsonPath('error', 'http_500');
 
         $this->assertCount(2, $seen);

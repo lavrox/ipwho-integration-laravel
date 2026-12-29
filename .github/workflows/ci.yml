@@ -21,14 +21,14 @@ jobs:
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: curl, pdo_sqlite
+          extensions: curl, memcached, pdo_sqlite
           coverage: none
       - run: composer validate --strict
       - run: composer require --dev "orchestra/testbench:${{ matrix.testbench }}" --no-update
       - run: composer update --no-interaction --no-progress
       - run: composer show laravel/framework | grep -E '^versions'
       # A real Laravel app against a stand-in API. No API key, no calls to ipwho.org.
-      - run: vendor/bin/phpunit
+      - run: vendor/bin/phpunit --fail-on-skipped
       - name: Install into a new Laravel app, as a user would
         run: |
           set -euxo pipefail
